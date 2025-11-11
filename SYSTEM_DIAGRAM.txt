@@ -1,0 +1,312 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                         CORTEX-R TELEGRAM INTEGRATION                         ║
+║                        Complete System Architecture                           ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                              USER LAYER                                      │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+    👤 User                                    👤 User
+     │                                          │
+     │ Sends message                            │ Types command
+     ▼                                          ▼
+┌──────────────┐                          ┌──────────────┐
+│   Telegram   │                          │   Terminal   │
+│     App      │                          │     CLI      │
+└──────┬───────┘                          └──────┬───────┘
+       │                                         │
+       │                                         │
+       │                                         │
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           INTERFACE LAYER                                    │
+└─────────────────────────────────────────────────────────────────────────────┘
+       │                                         │
+       ▼                                         ▼
+┌──────────────────────┐                  ┌──────────────┐
+│  telegram_bot.py     │                  │  agent.py    │
+│  ┌────────────────┐  │                  │  (Direct)    │
+│  │ Receive msg    │  │                  └──────┬───────┘
+│  │ POST to SSE    │  │                         │
+│  │ Stream events  │  │                         │
+│  │ Update UI      │  │                         │
+│  └────────────────┘  │                         │
+└──────┬───────────────┘                         │
+       │                                         │
+       │ HTTP POST                               │
+       │ /query                                  │
+       ▼                                         │
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          STREAMING LAYER                                     │
+└─────────────────────────────────────────────────────────────────────────────┘
+       │                                         │
+       ▼                                         │
+┌──────────────────────────────────────────────┐│
+│         sse_server.py (FastAPI)              ││
+│  ┌────────────────────────────────────────┐  ││
+│  │ Lifespan: Initialize MCP servers       │  ││
+│  │ Endpoint: POST /query                  │  ││
+│  │ Endpoint: GET /health                  │  ││
+│  │ Stream: SSE events                     │  ││
+│  └────────────────────────────────────────┘  ││
+└──────────────────┬───────────────────────────┘│
+                   │                             │
+                   │ Creates AgentLoop           │
+                   ▼                             ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          REASONING LAYER                                     │
+└─────────────────────────────────────────────────────────────────────────────┘
+                   │
+                   ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                    core/loop.py (AgentLoop)                                  │
+│  ┌────────────────────────────────────────────────────────────────────────┐ │
+│  │                                                                        │ │
+│  │  Step 1: PERCEPTION                                                   │ │
+│  │  ┌──────────────────────────────────────────────────────────────┐    │ │
+│  │  │ modules/perception.py                                        │    │ │
+│  │  │ - Extract intent from user query                             │    │ │
+│  │  │ - Identify entities                                          │    │ │
+│  │  │ - Suggest tool hint                                          │    │ │
+│  │  │ - Uses: Gemini LLM                                           │    │ │
+│  │  └──────────────────────────────────────────────────────────────┘    │ │
+│  │                              ↓                                        │ │
+│  │  Step 2: MEMORY RETRIEVAL                                             │ │
+│  │  ┌──────────────────────────────────────────────────────────────┐    │ │
+│  │  │ modules/memory.py                                            │    │ │
+│  │  │ - Query FAISS index                                          │    │ │
+│  │  │ - Semantic search (top-k=3)                                  │    │ │
+│  │  │ - Filter by type/session                                     │    │ │
+│  │  │ - Uses: Ollama embeddings (nomic-embed-text)                 │    │ │
+│  │  └──────────────────────────────────────────────────────────────┘    │ │
+│  │                              ↓                                        │ │
+│  │  Step 3: PLANNING                                                     │ │
+│  │  ┌──────────────────────────────────────────────────────────────┐    │ │
+│  │  │ core/strategy.py + modules/decision.py                       │    │ │
+│  │  │ - Analyze perception + memory                                │    │ │
+│  │  │ - Select appropriate tool                                    │    │ │
+│  │  │ - Generate FUNCTION_CALL or FINAL_ANSWER                     │    │ │
+│  │  │ - Uses: Gemini LLM                                           │    │ │
+│  │  └──────────────────────────────────────────────────────────────┘    │ │
+│  │                              ↓                                        │ │
+│  │  Step 4: ACTION                                                       │ │
+│  │  ┌──────────────────────────────────────────────────────────────┐    │ │
+│  │  │ modules/action.py                                            │    │ │
+│  │  │ - Parse FUNCTION_CALL                                        │    │ │
+│  │  │ - Extract tool name and arguments                            │    │ │
+│  │  │ - Call tool via MultiMCP                                     │    │ │
+│  │  └──────────────────────────────────────────────────────────────┘    │ │
+│  │                              ↓                                        │ │
+│  │  Step 5: MEMORY STORAGE                                               │ │
+│  │  ┌──────────────────────────────────────────────────────────────┐    │ │
+│  │  │ modules/memory.py                                            │    │ │
+│  │  │ - Create MemoryItem                                          │    │ │
+│  │  │ - Generate embedding                                         │    │ │
+│  │  │ - Add to FAISS index                                         │    │ │
+│  │  └──────────────────────────────────────────────────────────────┘    │ │
+│  │                                                                        │ │
+│  └────────────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────┬───────────────────────────────────────────────┘
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          DISPATCHER LAYER                                    │
+└─────────────────────────────────────────────────────────────────────────────┘
+                               │
+                               ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                    core/session.py (MultiMCP)                                │
+│  ┌────────────────────────────────────────────────────────────────────────┐ │
+│  │ - Discovers tools from all MCP servers on initialization              │ │
+│  │ - Maintains tool-to-server mapping                                    │ │
+│  │ - Routes tool calls to correct server                                 │ │
+│  │ - Creates new stdio session per call                                  │ │
+│  └────────────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────┬───────────────────────────────────────────────┘
+                               │
+                ┌──────────────┼──────────────┐
+                │              │              │
+                ▼              ▼              ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            TOOL LAYER (MCP Servers)                          │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
+│ mcp_server_1.py  │    │ mcp_server_2.py  │    │ mcp_server_3.py  │
+│                  │    │                  │    │                  │
+│ MATH TOOLS       │    │ DOCUMENT TOOLS   │    │ WEB TOOLS        │
+│ ┌──────────────┐ │    │ ┌──────────────┐ │    │ ┌──────────────┐ │
+│ │ add          │ │    │ │ extract_pdf  │ │    │ │ search       │ │
+│ │ subtract     │ │    │ │ extract_web  │ │    │ │ fetch_content│ │
+│ │ multiply     │ │    │ │ search_docs  │ │    │ │              │ │
+│ │ divide       │ │    │ │ caption_img  │ │    │ │ DuckDuckGo   │ │
+│ │ sqrt         │ │    │ │              │ │    │ │ Rate limited │ │
+│ │ power        │ │    │ │ FAISS index  │ │    │ │              │ │
+│ │ factorial    │ │    │ │ Semantic     │ │    │ │              │ │
+│ │ sin/cos/tan  │ │    │ │ chunking     │ │    │ │              │ │
+│ │ python_exec  │ │    │ │              │ │    │ │              │ │
+│ │ shell_cmd    │ │    │ │ Uses:        │ │    │ │              │ │
+│ │              │ │    │ │ - pymupdf4llm│ │    │ │              │ │
+│ │ Transport:   │ │    │ │ - trafilatura│ │    │ │              │ │
+│ │ stdio        │ │    │ │ - Ollama     │ │    │ │              │ │
+│ └──────────────┘ │    │ └──────────────┘ │    │ └──────────────┘ │
+└──────────────────┘    └──────────────────┘    └──────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          EXTERNAL SERVICES                                   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
+│  Gemini API      │    │  Ollama          │    │  Telegram API    │
+│  (Google)        │    │  (Local)         │    │  (Telegram)      │
+│                  │    │                  │    │                  │
+│ - Text gen       │    │ - Embeddings     │    │ - Bot API        │
+│ - Function call  │    │ - Vision models  │    │ - Message send   │
+│ - Reasoning      │    │ - Local LLMs     │    │ - Updates        │
+│                  │    │                  │    │                  │
+│ gemini-2.0-flash │    │ nomic-embed-text │    │ Bot token        │
+│                  │    │ phi4             │    │                  │
+│                  │    │ gemma3:12b       │    │                  │
+└──────────────────┘    └──────────────────┘    └──────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          DATA FLOW EXAMPLE                                   │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+User: "What is 5 + 3?"
+  │
+  ▼
+Telegram Bot receives message
+  │
+  ▼
+POST to SSE Server: {"query": "What is 5 + 3?", "chat_id": "123"}
+  │
+  ▼
+SSE Server creates AgentLoop
+  │
+  ▼
+Perception: {"intent": "add two numbers", "tool_hint": "add"}
+  │ (Stream event to Telegram)
+  ▼
+Memory: Retrieve similar past queries
+  │
+  ▼
+Planning: "FUNCTION_CALL: add|a=5|b=3"
+  │ (Stream event to Telegram)
+  ▼
+MultiMCP routes to mcp_server_1.py
+  │
+  ▼
+Spawn subprocess: python mcp_server_1.py
+  │
+  ▼
+Execute: add(a=5, b=3) → 8
+  │ (Stream event to Telegram)
+  ▼
+Store in memory: "add(5,3) → 8"
+  │
+  ▼
+Check if complete: "FINAL_ANSWER: 8"
+  │ (Stream event to Telegram)
+  ▼
+Telegram Bot displays: "💡 8"
+  │
+  ▼
+User sees answer
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          EVENT STREAM EXAMPLE                                │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+SSE Stream:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+data: {"type": "step", "step": 1, "stage": "perception"}
+
+data: {"type": "perception", "intent": "add two numbers", "tool_hint": "add"}
+
+data: {"type": "step", "step": 1, "stage": "planning"}
+
+data: {"type": "tool_call", "tool_name": "add", "arguments": "{'a': 5, 'b': 3}"}
+
+data: {"type": "tool_result", "result": "8"}
+
+data: {"type": "final_answer", "answer": "8"}
+
+data: [DONE]
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Telegram Updates:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🤔 Processing your query...
+  ↓
+🔄 Step 1: perception
+  ↓
+🧠 Intent: add two numbers
+  ↓
+⚙️ Using tool: add
+  ↓
+✅ Tool result: 8
+  ↓
+💡 8
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          CONFIGURATION FILES                                 │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+.env                          config/profiles.yaml           config/models.json
+┌──────────────────┐         ┌──────────────────┐          ┌──────────────────┐
+│ GEMINI_API_KEY   │         │ agent:           │          │ models:          │
+│ TELEGRAM_BOT_    │         │   name: Cortex-R │          │   gemini:        │
+│   TOKEN          │         │   id: cortex_001 │          │     model: ...   │
+│ OLLAMA_HOST      │         │ strategy:        │          │   ollama:        │
+└──────────────────┘         │   type: ...      │          │     model: ...   │
+                             │   max_steps: 3   │          └──────────────────┘
+                             │ memory:          │
+                             │   top_k: 3       │
+                             │ mcp_servers:     │
+                             │   - id: math     │
+                             │   - id: docs     │
+                             │   - id: web      │
+                             └──────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          DEPLOYMENT TOPOLOGY                                 │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+Development:                          Production:
+┌──────────────┐                     ┌──────────────┐
+│ Local Machine│                     │ Linux Server │
+│              │                     │              │
+│ Terminal 1:  │                     │ systemd:     │
+│ sse_server   │                     │ - ollama     │
+│              │                     │ - cortex-sse │
+│ Terminal 2:  │                     │ - cortex-bot │
+│ telegram_bot │                     │              │
+│              │                     │ nginx:       │
+│ Terminal 3:  │                     │ - reverse    │
+│ ollama serve │                     │   proxy      │
+└──────────────┘                     └──────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                          KEY METRICS                                         │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+Performance:                    Resource Usage:
+- Response time: 1-3s          - SSE Server: ~100MB RAM
+- Concurrent users: ~10        - Telegram Bot: ~50MB RAM
+- Throughput: 10 req/min       - Ollama: ~2-4GB RAM
+                               - MCP Servers: ~50MB each
+
+Reliability:                    Scalability:
+- Auto-restart: ✓              - Horizontal: Load balancer
+- Error recovery: ✓            - Vertical: More RAM/CPU
+- Health checks: ✓             - Distributed: Redis + PG
+
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                              END OF DIAGRAM                                   ║
+╚═══════════════════════════════════════════════════════════════════════════════╝

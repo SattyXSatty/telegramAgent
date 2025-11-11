@@ -1,0 +1,39 @@
+# Core dependencies
+asyncio>=3.4.3
+pydantic>=2.11.3
+python-dotenv>=1.0.0
+pyyaml>=6.0
+
+# Web framework
+fastapi>=0.115.0
+uvicorn>=0.32.0
+httpx>=0.28.1
+
+# Telegram
+python-telegram-bot>=21.0
+
+# MCP
+mcp[cli]>=1.6.0
+
+# LLM and embeddings
+google-generativeai>=0.8.0
+
+# Vector search
+faiss-cpu>=1.10.0
+numpy>=1.24.0
+
+# Document processing
+markitdown[all]>=0.1.1
+pymupdf4llm>=0.0.21
+trafilatura[all]>=2.0.0
+beautifulsoup4>=4.12.0
+pillow>=11.2.1
+
+# Utilities
+requests>=2.32.3
+tqdm>=4.67.1
+rich>=14.0.0
+
+# Optional: LlamaIndex (if needed)
+llama-index>=0.12.31
+llama-index-embeddings-google-genai>=0.1.0
