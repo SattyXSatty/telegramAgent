@@ -77,3 +77,6 @@ htmlcov/
 # Model cache
 .cache/
 models/
+credentials/
+*.pickle
+*client_secret*.json
